@@ -288,9 +288,9 @@ export function computeAllocations(input: InputData): TaxYearSummary[] {
  *   state salary = total salary × (state working days / total working days)
  *
  * Days are split into resident (domicile / statutory residence on that
- * date) vs. nonresident (physical work location only). The cross-state
- * source days track "days I physically worked in state B while being a
- * resident of state A" — needed for other-state tax credit (OSTC)
+ * date) vs. nonresident (`work-location.csv` sourcing only). The cross-state
+ * source days track "days sourced to state B while I was a resident of
+ * state A" — needed for other-state tax credit (OSTC)
  * calculations.
  *
  * Computes one SalaryAllocation per calendar year that has any

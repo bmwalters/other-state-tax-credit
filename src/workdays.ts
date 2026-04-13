@@ -5,12 +5,12 @@ import { resolveClaimingStates } from "./state-rules.ts";
 
 /**
  * Signature for a function that resolves which states claim a working
- * day's income given the date, physical work location, and state rules.
+ * day's income given the date, nonresident tax-sourcing location, and state rules.
  *
  * Two implementations are provided by state-rules.ts:
  * - {@link resolveClaimingStates} — includes domicile + statutory
  *   residence per day (correct for salary, which is earned day-by-day)
- * - {@link resolveNonresidentSourceStates} — physical location only,
+ * - {@link resolveNonresidentSourceStates} — nonresident sourcing location only,
  *   for equity nonresident sourcing (resident claims applied separately
  *   at the recognition date)
  */
@@ -68,7 +68,7 @@ export interface WorkingDayAllocation {
 }
 
 /**
- * Build a map of date → physical work location for every working day in
+ * Build a map of date → nonresident tax-sourcing location for every working day in
  * the allocation window [start, end] (inclusive).
  *
  * Throws on overlapping work intervals.
@@ -123,7 +123,7 @@ export function buildDayLocationMap(
  * The default resolver ({@link resolveClaimingStates}) includes
  * domicile and statutory residence per day — appropriate for salary.
  * For equity income, pass {@link resolveNonresidentSourceStates} to
- * get physical-location-only counts, then apply the resident override
+ * get nonresident-source-only counts, then apply the resident override
  * at the recognition date via {@link getResidentStates}.
  *
  * Throws on overlapping work intervals.

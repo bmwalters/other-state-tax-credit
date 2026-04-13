@@ -39,7 +39,7 @@ export interface StateRulesConfig {
   statutoryResidences: StatutoryResidence[];
   reportingEvents: ReportingEvent[];
   /**
-   * Pre-computed: per-year work-day counts by physical location.
+   * Pre-computed: per-year work-day counts by nonresident sourcing location.
    * Used for the de minimis check (<10 days + no reporting event → suppress).
    */
   yearlyDayCounts: ReadonlyMap<number, Readonly<Record<string, number>>>;
@@ -48,7 +48,7 @@ export interface StateRulesConfig {
 // ── Helpers ─────────────────────────────────────────────────────────
 
 /**
- * Pre-compute per-calendar-year work-day counts by physical location.
+ * Pre-compute per-calendar-year work-day counts by nonresident sourcing location.
  *
  * This scans ALL work intervals (not windowed) so that the de minimis
  * threshold is evaluated against the full year, independent of any
@@ -114,7 +114,7 @@ export function isNoIncomeTaxState(location: string): boolean {
 }
 
 /**
- * True if a physical work location qualifies for de minimis treatment
+ * True if a nonresident tax-sourcing location qualifies for de minimis treatment
  * in a given year: fewer than 10 work days AND no reporting event filed.
  *
  * De minimis locations are *candidates* for suppression, but whether
@@ -185,7 +185,7 @@ export function getResidentStates(date: Temporal.PlainDate, config: StateRulesCo
 /**
  * Resolve nonresident source states for a single working day.
  *
- * Returns only the physical work location, filtered through:
+ * Returns only the nonresident tax-sourcing location, filtered through:
  *   1. No-income-tax suppression (TX, FL, … — always excluded)
  *   2. De minimis suppression (<10 days, no reporting event — excluded)
  *
@@ -214,7 +214,7 @@ export function resolveNonresidentSourceStates(
  * Resolve the set of claiming states for a single working day.
  *
  * This is the **salary-appropriate** resolver: every day's income is
- * claimed by the union of resident states and the physical work location.
+ * claimed by the union of resident states and the nonresident sourcing location.
  * Salary is earned day-by-day, so the per-day domicile inclusion is
  * correct — each day's pay is independently taxable by the domicile
  * state on that date.
@@ -226,7 +226,7 @@ export function resolveNonresidentSourceStates(
  * Every day's income is claimed by the union of:
  * - The domicile state on that date (if any)
  * - All statutory-residence states for that year
- * - The physical work location — with two exceptions:
+ * - The nonresident tax-sourcing location — with two exceptions:
  *
  *   1. **No-income-tax states** (TX, FL, …) are always excluded — you
  *      cannot file a return there regardless.
@@ -253,7 +253,7 @@ export function resolveClaimingStates(
     residenceStates.add(sr);
   }
 
-  // 2. Determine whether the physical location contributes.
+  // 2. Determine whether the nonresident sourcing location contributes.
   const states = new Set<string>(residenceStates);
 
   if (physicalLocation) {

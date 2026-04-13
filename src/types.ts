@@ -112,8 +112,8 @@ export interface EsppSaleAllocation {
  * Days are split by filing status:
  * - Resident days: the taxpayer was domiciled or statutory-resident in the
  *   state on that date (files as resident — worldwide income taxed)
- * - Nonresident days: the taxpayer physically worked in the state but was
- *   not a resident (files as nonresident — sourced income only)
+ * - Nonresident days: `work-location.csv` sources the day to a state where
+ *   the taxpayer was not a resident (files as nonresident — sourced income only)
  *
  * A single day may be claimed by multiple states, so the sum of all
  * states' days may exceed totalDays.
@@ -127,8 +127,8 @@ export interface SalaryAllocation {
    * Cross-state source days for OSTC calculations.
    *
    * `crossStateSourceDays[residentState][nonresidentState]` = number of
-   * days the taxpayer physically worked in `nonresidentState` while being
-   * a resident of `residentState`.
+   * days sourced to `nonresidentState` while the taxpayer was a resident of
+   * `residentState`.
    *
    * This tells you: "while I was a resident of CA, I worked N days in NY
    * as a nonresident" → (N / totalDays) × wages is the OSTC-eligible

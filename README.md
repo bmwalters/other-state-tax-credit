@@ -31,20 +31,21 @@ through purchase date), per
 ### Multi-state claiming
 
 Each working day's income is claimed by the **union** of your **domicile
-state** on that date, any **statutory residence** states for that year, and the
-**physical work location** (non-resident sourcing) — unless that location is
-suppressed. State taxable income may therefore sum to more than 100% of federal amount when multiple
-states independently claim the same income.
+state** on that date, any **statutory residence** states for that year, and any
+applicable **nonresident sourcing states** — minus states that are suppressed.
+State taxable income may therefore sum to more than 100% of federal
+amount when multiple states independently claim the same income.
 
 ### Resident vs. nonresident classification
 
 For each claiming state, the program classifies the income as either
 **resident** (the taxpayer was domiciled there or had statutory residence at
 the income recognition date) or **nonresident** (the state's claim arises
-solely from the physical work location). A single state can appear in both
-categories within the same tax year if residency changes mid-year — for
-example, an RSU vesting while domiciled in NY produces resident NY income,
-while a later vest after moving to CA produces nonresident NY source income.
+from its own legal sourcing rule, often involving physical presence). A single
+state can appear in both categories within the same tax year if residency
+changes mid-year — for example, an RSU vesting while domiciled in NY produces
+resident NY income, while a later vest after moving to CA produces nonresident
+NY source income.
 
 The OSTC section cross-references every (resident state, nonresident state)
 pair and reports the income amounts: "while resident of CA, $X of RSU income
@@ -53,7 +54,7 @@ OSTC worksheet.
 
 ### Suppression rules
 
-A physical work location is suppressed (excluded from the claiming states) when:
+A nonresident sourcing state is suppressed (excluded from the claiming states) when:
 
 1. **No-income-tax state** — The state does not levy a personal income tax on
    earned income (AK, FL, NV, NH, SD, TN, TX, WA, WY). Always suppressed;
@@ -137,6 +138,6 @@ A physical work location is suppressed (excluded from the claiming states) when:
 
 1. Any working weekday not covered by `work-location.csv` is treated as
    uncovered — it still counts in the denominator but is not attributed to
-   any physical work state (to enable lightweight usage to figure income _not_ sourced to your sole domiciled state). Overlapping work-location intervals are errors.
+   any nonresident sourcing state (to enable lightweight usage to figure income _not_ sourced to your sole domiciled state). Overlapping work-location intervals are errors.
 
 1. `npm run dev -- /path/to/data/`
