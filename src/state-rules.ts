@@ -4,6 +4,7 @@ import type {
   NonWorkingInterval,
   ReportingEvent,
   StatutoryResidence,
+  TaxSourcingInterval,
   WorkInterval,
 } from "./types.ts";
 import { isWeekday } from "./workdays.ts";
@@ -39,7 +40,7 @@ export interface StateRulesConfig {
   statutoryResidences: StatutoryResidence[];
   reportingEvents: ReportingEvent[];
   /**
-   * Pre-computed: per-year work-day counts by nonresident sourcing location.
+   * Pre-computed: per-year work-day counts by nonresident source state.
    * Used for the de minimis check (<10 days + no reporting event → suppress).
    */
   yearlyDayCounts: ReadonlyMap<number, Readonly<Record<string, number>>>;
@@ -48,7 +49,7 @@ export interface StateRulesConfig {
 // ── Helpers ─────────────────────────────────────────────────────────
 
 /**
- * Pre-compute per-calendar-year work-day counts by nonresident sourcing location.
+ * Pre-compute per-calendar-year work-day counts by nonresident source state.
  *
  * This scans ALL work intervals (not windowed) so that the de minimis
  * threshold is evaluated against the full year, independent of any
@@ -57,15 +58,19 @@ export interface StateRulesConfig {
 export function computeYearlyDayCounts(
   workIntervals: WorkInterval[],
   nonWorkingIntervals: NonWorkingInterval[],
+  taxSourcingIntervals: TaxSourcingInterval[] = [],
 ): Map<number, Record<string, number>> {
-  // Build non-working set across all years spanned by work intervals.
-  if (workIntervals.length === 0) return new Map();
+  const sourcingIntervals = [
+    ...workIntervals.map((item) => ({ ...item, state: item.location })),
+    ...taxSourcingIntervals,
+  ];
+  if (sourcingIntervals.length === 0) return new Map();
 
   let minYear = Infinity;
   let maxYear = -Infinity;
-  for (const wi of workIntervals) {
-    minYear = Math.min(minYear, wi.start.year);
-    maxYear = Math.max(maxYear, wi.end.year);
+  for (const source of sourcingIntervals) {
+    minYear = Math.min(minYear, source.start.year);
+    maxYear = Math.max(maxYear, source.end.year);
   }
 
   const nonWorkingDays = new Set<string>();
@@ -82,14 +87,24 @@ export function computeYearlyDayCounts(
     result.set(year, {});
   }
 
-  for (const wi of workIntervals) {
-    let cursor = wi.start;
-    while (Temporal.PlainDate.compare(cursor, wi.end) <= 0) {
-      if (isWeekday(cursor) && !nonWorkingDays.has(cursor.toString())) {
-        const yearCounts = result.get(cursor.year)!;
-        yearCounts[wi.location] = (yearCounts[wi.location] ?? 0) + 1;
+  const statesByDate = new Map<string, Set<string>>();
+  for (const source of sourcingIntervals) {
+    let cursor = source.start;
+    while (Temporal.PlainDate.compare(cursor, source.end) <= 0) {
+      const key = cursor.toString();
+      if (isWeekday(cursor) && !nonWorkingDays.has(key)) {
+        const states = statesByDate.get(key) ?? new Set<string>();
+        states.add(source.state);
+        statesByDate.set(key, states);
       }
       cursor = cursor.add({ days: 1 });
+    }
+  }
+
+  for (const [date, states] of statesByDate) {
+    const yearCounts = result.get(Temporal.PlainDate.from(date).year)!;
+    for (const sourceState of states) {
+      yearCounts[sourceState] = (yearCounts[sourceState] ?? 0) + 1;
     }
   }
 
@@ -114,7 +129,7 @@ export function isNoIncomeTaxState(location: string): boolean {
 }
 
 /**
- * True if a nonresident tax-sourcing location qualifies for de minimis treatment
+ * True if a nonresident source state qualifies for de minimis treatment
  * in a given year: fewer than 10 work days AND no reporting event filed.
  *
  * De minimis locations are *candidates* for suppression, but whether
@@ -185,7 +200,7 @@ export function getResidentStates(date: Temporal.PlainDate, config: StateRulesCo
 /**
  * Resolve nonresident source states for a single working day.
  *
- * Returns only the nonresident tax-sourcing location, filtered through:
+ * Returns only the nonresident source states, filtered through:
  *   1. No-income-tax suppression (TX, FL, … — always excluded)
  *   2. De minimis suppression (<10 days, no reporting event — excluded)
  *
@@ -201,20 +216,23 @@ export function getResidentStates(date: Temporal.PlainDate, config: StateRulesCo
  */
 export function resolveNonresidentSourceStates(
   date: Temporal.PlainDate,
-  physicalLocation: string | undefined,
+  sourceStates: ReadonlySet<string> | string | undefined,
   config: StateRulesConfig,
 ): string[] {
-  if (!physicalLocation) return [];
-  if (isNoIncomeTaxState(physicalLocation)) return [];
-  if (isDeMinimis(physicalLocation, date.year, config)) return [];
-  return [physicalLocation];
+  const sources =
+    typeof sourceStates === "string"
+      ? new Set([sourceStates])
+      : (sourceStates ?? new Set<string>());
+  return [...sources].filter(
+    (state) => !isNoIncomeTaxState(state) && !isDeMinimis(state, date.year, config),
+  );
 }
 
 /**
  * Resolve the set of claiming states for a single working day.
  *
  * This is the **salary-appropriate** resolver: every day's income is
- * claimed by the union of resident states and the nonresident sourcing location.
+ * claimed by the union of resident states and nonresident source states.
  * Salary is earned day-by-day, so the per-day domicile inclusion is
  * correct — each day's pay is independently taxable by the domicile
  * state on that date.
@@ -226,7 +244,7 @@ export function resolveNonresidentSourceStates(
  * Every day's income is claimed by the union of:
  * - The domicile state on that date (if any)
  * - All statutory-residence states for that year
- * - The nonresident tax-sourcing location — with two exceptions:
+ * - The nonresident source states — with two exceptions:
  *
  *   1. **No-income-tax states** (TX, FL, …) are always excluded — you
  *      cannot file a return there regardless.
@@ -242,7 +260,7 @@ export function resolveNonresidentSourceStates(
  */
 export function resolveClaimingStates(
   date: Temporal.PlainDate,
-  physicalLocation: string | undefined,
+  sourceStates: ReadonlySet<string> | string | undefined,
   config: StateRulesConfig,
 ): string[] {
   // 1. Compute residence states (domicile + statutory residence).
@@ -253,21 +271,25 @@ export function resolveClaimingStates(
     residenceStates.add(sr);
   }
 
-  // 2. Determine whether the nonresident sourcing location contributes.
+  // 2. Determine which nonresident source states contribute.
   const states = new Set<string>(residenceStates);
 
-  if (physicalLocation) {
-    if (isNoIncomeTaxState(physicalLocation)) {
+  const sources =
+    typeof sourceStates === "string"
+      ? new Set([sourceStates])
+      : (sourceStates ?? new Set<string>());
+  for (const sourceState of sources) {
+    if (isNoIncomeTaxState(sourceState)) {
       // Always suppress — can't file there.
-    } else if (isDeMinimis(physicalLocation, date.year, config)) {
+    } else if (isDeMinimis(sourceState, date.year, config)) {
       // Suppress only when ≤1 residence state claims the income.
       // With multiple residence states, keeping the de minimis state
       // provides a credit opportunity to offset double taxation.
       if (residenceStates.size > 1) {
-        states.add(physicalLocation);
+        states.add(sourceState);
       }
     } else {
-      states.add(physicalLocation);
+      states.add(sourceState);
     }
   }
 
@@ -283,11 +305,16 @@ export function buildStateRulesConfig(
   domicileIntervals: DomicileInterval[],
   statutoryResidences: StatutoryResidence[],
   reportingEvents: ReportingEvent[],
+  taxSourcingIntervals: TaxSourcingInterval[] = [],
 ): StateRulesConfig {
   return {
     domicileIntervals,
     statutoryResidences,
     reportingEvents,
-    yearlyDayCounts: computeYearlyDayCounts(workIntervals, nonWorkingIntervals),
+    yearlyDayCounts: computeYearlyDayCounts(
+      workIntervals,
+      nonWorkingIntervals,
+      taxSourcingIntervals,
+    ),
   };
 }

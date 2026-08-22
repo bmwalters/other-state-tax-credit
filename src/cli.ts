@@ -1,10 +1,11 @@
 import { loadDirectory } from "./input/index.ts";
-import { computeAllocations, computeSalaryAllocations } from "./engine.ts";
+import { computeAllocations, computeSalaryAllocations, computeWorksiteReports } from "./engine.ts";
 import type {
   EsppSaleAllocation,
   SalaryAllocation,
   TaxYearSummary,
   VestAllocation,
+  WorksiteReport,
 } from "./types.ts";
 import { NO_INCOME_TAX_STATES } from "./state-rules.ts";
 
@@ -15,10 +16,7 @@ function formatDollar(n: number): string {
 // ── Data helpers ────────────────────────────────────────────────────
 
 /** Collect all states that have any claim in a tax year (summary + salary). */
-function allClaimingStates(
-  summary: TaxYearSummary,
-  salary: SalaryAllocation | undefined,
-): string[] {
+function allClaimingStates(summary: TaxYearSummary, salary?: SalaryAllocation): string[] {
   const states = new Set<string>();
   for (const s of Object.keys(summary.totalResidentIncomeByState)) states.add(s);
   for (const s of Object.keys(summary.totalNonresidentIncomeByState)) states.add(s);
@@ -271,14 +269,44 @@ function printYear(
   }
 }
 
+function printWorksiteReport(report: WorksiteReport): void {
+  console.log(`\n=== AU-262.55 Worksite Report (${report.year}) ===`);
+  console.log(`  Employment period: ${report.year}-01-01 through ${report.year}-12-31 (assumed)`);
+  console.log(`  Total employment days: ${report.totalEmploymentDays}`);
+  console.log(`  Non-working days:      ${report.nonWorkingDays}`);
+  console.log(`  Working days:          ${report.workingDays}`);
+  if (report.homeDaysExact) {
+    console.log(`  Days worked at home:   ${report.homeDays}`);
+  } else {
+    console.log(`  Known home days:       at least ${report.homeDays}`);
+    console.log(`  Unclassified days:     ${report.unclassifiedDays}`);
+  }
+
+  console.log("\n  Physical worksites:");
+  for (const location of report.locations) {
+    const label = location.state ? `${location.address}, ${location.state}` : location.address;
+    console.log(`    ${label}: ${location.days} days`);
+  }
+
+  console.log("\n  Warnings:");
+  console.log("    - Employment is assumed to cover the full calendar year.");
+  if (report.unclassifiedDays > 0) {
+    console.log(
+      "    - Some working days have no resolved physical worksite; review them manually.",
+    );
+  }
+  console.log("    - Retain documentation substantiating all day counts and work locations.");
+  console.log("    - Weekend work is not modeled; Saturdays and Sundays are non-working days.");
+}
+
 function printWarnings(): void {
-  console.log("NOTE: This tool assumes your work-location.csv already reflects NY's rules:");
-  console.log('  - "Convenience of the employer" test (20 NYCRR §132.18(a)):');
-  console.log("    Days working remotely outside NY for your own convenience (not employer");
-  console.log("    necessity) must be reported as NY days.");
-  console.log("  - Work-from-home default (IT-203-F line 15):");
-  console.log("    Normal work days spent at home are NY days if your office is in NY.");
-  console.log("  - Weekday gaps in work-location.csv are treated as non-NY days.");
+  console.log("NOTE: work-location.csv records physical work states.");
+  console.log("  - Physical states source work by default.");
+  console.log("  - tax-sourcing.csv adds states that independently source the same work days");
+  console.log('    (for example, New York\'s "convenience of the employer" rule).');
+  console.log(
+    "  - Weekday gaps in work-location.csv remain unattributed unless tax-sourcing.csv applies.",
+  );
   console.log("    Overlapping work-location intervals are still errors.");
   console.log("");
 }
@@ -297,6 +325,7 @@ printWarnings();
 const input = loadDirectory(dirPath);
 const summaries = computeAllocations(input);
 const salaryAllocations = computeSalaryAllocations(input);
+const worksiteReports = computeWorksiteReports(input);
 
 // Index salary allocations by year for easy lookup
 const salaryByYear = new Map<number, SalaryAllocation>();
@@ -311,6 +340,7 @@ for (const sa of salaryAllocations) allYears.add(sa.year);
 
 const summaryByYear = new Map<number, TaxYearSummary>();
 for (const s of summaries) summaryByYear.set(s.taxYear, s);
+const worksiteReportByYear = new Map(worksiteReports.map((report) => [report.year, report]));
 
 for (const year of [...allYears].sort()) {
   const summary = summaryByYear.get(year) ?? {
@@ -324,4 +354,6 @@ for (const year of [...allYears].sort()) {
     totalNonresidentIncomeByState: {},
   };
   printYear(summary, salaryByYear.get(year), showDetail);
+  const worksiteReport = worksiteReportByYear.get(year);
+  if (worksiteReport) printWorksiteReport(worksiteReport);
 }

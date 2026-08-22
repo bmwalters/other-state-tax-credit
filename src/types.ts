@@ -17,7 +17,16 @@ export interface WorkInterval {
   start: Temporal.PlainDate;
   /** Inclusive end date. */
   end: Temporal.PlainDate;
+  /** Physical work state, independent of any special tax-sourcing rule. */
   location: string; // ISO 3166-2 subdivision, e.g. "US-NY"
+}
+
+/** An additional state that treats work during an interval as state-sourced. */
+export interface TaxSourcingInterval {
+  start: Temporal.PlainDate;
+  /** Inclusive end date. */
+  end: Temporal.PlainDate;
+  state: string;
 }
 
 /** A period when no work was performed (holiday, vacation, sick, leave, etc.). */
@@ -26,6 +35,43 @@ export interface NonWorkingInterval {
   /** Inclusive end date. */
   end: Temporal.PlainDate;
   category: string; // e.g. "holiday", "vacation", "sick", "leave"
+}
+
+// ── Optional physical-worksite reporting ───────────────────────────
+
+/** A physical place where work may be performed. */
+export interface Worksite {
+  id: string;
+  address: string;
+  state: string;
+  /** When present, this is the default worksite for its state during this interval. */
+  defaultStart?: Temporal.PlainDate;
+  /** Inclusive end of the default interval. */
+  defaultEnd?: Temporal.PlainDate;
+}
+
+/** An explicit exception to the default worksite for one date. */
+export interface WorkOnSiteDay {
+  date: Temporal.PlainDate;
+  siteId: string;
+}
+
+export interface WorksiteReportLocation {
+  address: string;
+  state?: string;
+  days: number;
+}
+
+export interface WorksiteReport {
+  year: number;
+  totalEmploymentDays: number;
+  nonWorkingDays: number;
+  workingDays: number;
+  homeDays: number;
+  /** Exact only when every working day has a resolved physical worksite. */
+  homeDaysExact: boolean;
+  unclassifiedDays: number;
+  locations: WorksiteReportLocation[];
 }
 
 // ── ESPP types ──────────────────────────────────────────────────────
@@ -112,7 +158,8 @@ export interface EsppSaleAllocation {
  * Days are split by filing status:
  * - Resident days: the taxpayer was domiciled or statutory-resident in the
  *   state on that date (files as resident — worldwide income taxed)
- * - Nonresident days: `work-location.csv` sources the day to a state where
+ * - Nonresident days: physical states from `work-location.csv`, plus any
+ *   additional claims in `tax-sourcing.csv`, source the day to states where
  *   the taxpayer was not a resident (files as nonresident — sourced income only)
  *
  * A single day may be claimed by multiple states, so the sum of all
@@ -184,6 +231,8 @@ export interface InputData {
   esppPurchases?: EsppPurchase[];
   esppSales?: EsppSale[];
   workIntervals: WorkInterval[];
+  /** Additional legal source-state claims; physical location remains a source by default. */
+  taxSourcingIntervals?: TaxSourcingInterval[];
   /** Days off (holidays, vacation, sick, leave). Weekdays in these intervals are excluded from both numerator and denominator. */
   nonWorkingIntervals: NonWorkingInterval[];
   /** Per-year reporting events — states where income was reported on a W-2 or 1099. */
@@ -192,6 +241,10 @@ export interface InputData {
   domicileIntervals: DomicileInterval[];
   /** States where statutory residence was triggered for a full year. */
   statutoryResidences: StatutoryResidence[];
+  /** Defined only when optional work-site.csv is present. */
+  worksites?: ReadonlyMap<string, Worksite>;
+  /** Explicit on-site exceptions; meaningful only when worksites is defined. */
+  workOnSiteDays?: WorkOnSiteDay[];
 }
 
 export type FileMap = ReadonlyMap<string, string>;
@@ -257,9 +310,9 @@ export interface TaxYearSummary {
    *
    * - totalResidentIncomeByState: income claimed because of domicile /
    *   statutory residence at the recognition date (file as resident)
-   * - totalNonresidentIncomeByState: income claimed via physical
-   *   work-location sourcing (file as nonresident; use this amount for
-   *   OSTC on the resident return)
+   * - totalNonresidentIncomeByState: income claimed via physical work location
+   *   or an additional tax-sourcing rule (file as nonresident; use this amount
+   *   for OSTC on the resident return)
    */
   totalResidentIncomeByState: Record<string, number>;
   totalNonresidentIncomeByState: Record<string, number>;

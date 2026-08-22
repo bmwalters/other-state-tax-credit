@@ -7,13 +7,14 @@ import type {
   InputData,
   NonWorkingInterval,
   SalaryAllocation,
+  TaxSourcingInterval,
   TaxYearSummary,
   VestAllocation,
   Vest,
   WorkInterval,
 } from "./types.ts";
 import {
-  buildDayLocationMap,
+  buildDaySourceStatesMap,
   buildNonWorkingSet,
   countWorkingDaysByLocation,
   isWeekday,
@@ -26,15 +27,18 @@ import {
   type StateRulesConfig,
 } from "./state-rules.ts";
 
+export { computeWorksiteReports } from "./income-allocation.ts";
+
 function allocateVest(
   grant: Grant,
   vest: Vest,
   workIntervals: WorkInterval[],
+  taxSourcingIntervals: TaxSourcingInterval[],
   nonWorkingIntervals: NonWorkingInterval[],
   stateRulesConfig: StateRulesConfig,
 ): VestAllocation {
   // 1. Count working days by nonresident source state only (physical
-  //    location, with no-income-tax and de minimis filtering).
+  //    location plus additional claims, with suppression rules applied).
   const { daysByLocation, totalWorkingDays } = countWorkingDaysByLocation(
     grant.awardDate,
     vest.date,
@@ -42,6 +46,7 @@ function allocateVest(
     nonWorkingIntervals,
     stateRulesConfig,
     resolveNonresidentSourceStates,
+    taxSourcingIntervals,
   );
 
   // 2. Apply resident override: states where the taxpayer is domiciled
@@ -123,6 +128,7 @@ function allocateEsppSale(
   purchase: EsppPurchase,
   sale: EsppSale,
   workIntervals: WorkInterval[],
+  taxSourcingIntervals: TaxSourcingInterval[],
   nonWorkingIntervals: NonWorkingInterval[],
   stateRulesConfig: StateRulesConfig,
 ): EsppSaleAllocation {
@@ -134,6 +140,7 @@ function allocateEsppSale(
     nonWorkingIntervals,
     stateRulesConfig,
     resolveNonresidentSourceStates,
+    taxSourcingIntervals,
   );
 
   // 2. Apply resident override at the sale date (the recognition date
@@ -199,6 +206,7 @@ export function computeAllocations(input: InputData): TaxYearSummary[] {
         grant,
         vest,
         input.workIntervals,
+        input.taxSourcingIntervals ?? [],
         input.nonWorkingIntervals,
         stateRulesConfig,
       );
@@ -223,6 +231,7 @@ export function computeAllocations(input: InputData): TaxYearSummary[] {
       purchase,
       sale,
       input.workIntervals,
+      input.taxSourcingIntervals ?? [],
       input.nonWorkingIntervals,
       stateRulesConfig,
     );
@@ -288,7 +297,8 @@ export function computeAllocations(input: InputData): TaxYearSummary[] {
  *   state salary = total salary × (state working days / total working days)
  *
  * Days are split into resident (domicile / statutory residence on that
- * date) vs. nonresident (`work-location.csv` sourcing only). The cross-state
+ * date) vs. nonresident (physical work state plus additional claims from
+ * `tax-sourcing.csv`). The cross-state
  * source days track "days sourced to state B while I was a resident of
  * state A" — needed for other-state tax credit (OSTC)
  * calculations.
@@ -315,7 +325,13 @@ export function computeSalaryAllocations(input: InputData): SalaryAllocation[] {
     const decLast = Temporal.PlainDate.from({ year, month: 12, day: 31 });
 
     const nonWorkingDays = buildNonWorkingSet(input.nonWorkingIntervals, janFirst, decLast);
-    const dayLocation = buildDayLocationMap(janFirst, decLast, input.workIntervals, nonWorkingDays);
+    const daySourceStates = buildDaySourceStatesMap(
+      janFirst,
+      decLast,
+      input.workIntervals,
+      input.taxSourcingIntervals ?? [],
+      nonWorkingDays,
+    );
 
     const residentDaysByState: Record<string, number> = {};
     const nonresidentDaysByState: Record<string, number> = {};
@@ -327,8 +343,11 @@ export function computeSalaryAllocations(input: InputData): SalaryAllocation[] {
       const key = cursor.toString();
       if (isWeekday(cursor) && !nonWorkingDays.has(key)) {
         totalDays++;
-        const physicalLocation = dayLocation.get(key);
-        const claimingStates = resolveClaimingStates(cursor, physicalLocation, config);
+        const claimingStates = resolveClaimingStates(
+          cursor,
+          daySourceStates.get(key) ?? new Set(),
+          config,
+        );
         const residentStates = new Set(getResidentStates(cursor, config));
 
         for (const state of claimingStates) {
@@ -367,5 +386,6 @@ function buildStateRulesConfigFromInput(input: InputData): StateRulesConfig {
     input.domicileIntervals,
     input.statutoryResidences,
     input.reportingEvents,
+    input.taxSourcingIntervals ?? [],
   );
 }

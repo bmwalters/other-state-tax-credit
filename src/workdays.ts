@@ -1,22 +1,22 @@
 import { Temporal } from "temporal-polyfill";
-import type { NonWorkingInterval, WorkInterval } from "./types.ts";
+import type { NonWorkingInterval, TaxSourcingInterval, WorkInterval } from "./types.ts";
 import type { StateRulesConfig } from "./state-rules.ts";
 import { resolveClaimingStates } from "./state-rules.ts";
 
 /**
  * Signature for a function that resolves which states claim a working
- * day's income given the date, nonresident tax-sourcing location, and state rules.
+ * day's income given the date, nonresident tax-sourcing states, and state rules.
  *
  * Two implementations are provided by state-rules.ts:
  * - {@link resolveClaimingStates} — includes domicile + statutory
  *   residence per day (correct for salary, which is earned day-by-day)
- * - {@link resolveNonresidentSourceStates} — nonresident sourcing location only,
+ * - {@link resolveNonresidentSourceStates} — nonresident source states only,
  *   for equity nonresident sourcing (resident claims applied separately
  *   at the recognition date)
  */
 export type DayResolver = (
   date: Temporal.PlainDate,
-  physicalLocation: string | undefined,
+  sourceStates: ReadonlySet<string>,
   config: StateRulesConfig,
 ) => string[];
 
@@ -68,7 +68,7 @@ export interface WorkingDayAllocation {
 }
 
 /**
- * Build a map of date → nonresident tax-sourcing location for every working day in
+ * Build a map of date → physical work state for every working day in
  * the allocation window [start, end] (inclusive).
  *
  * Throws on overlapping work intervals.
@@ -113,6 +113,44 @@ export function buildDayLocationMap(
 }
 
 /**
+ * Build the source-state set for each working day. Physical location is a
+ * source by default; tax-sourcing.csv contributes additional, independently
+ * claiming states. Overlaps across different source states are intentional.
+ */
+export function buildDaySourceStatesMap(
+  start: Temporal.PlainDate,
+  end: Temporal.PlainDate,
+  workIntervals: WorkInterval[],
+  taxSourcingIntervals: TaxSourcingInterval[],
+  nonWorkingDays: Set<string>,
+): Map<string, ReadonlySet<string>> {
+  const physicalStates = buildDayLocationMap(start, end, workIntervals, nonWorkingDays);
+  const sourceStates = new Map<string, Set<string>>();
+  for (const [date, physicalState] of physicalStates) {
+    sourceStates.set(date, new Set([physicalState]));
+  }
+
+  for (const interval of taxSourcingIntervals) {
+    const overlapStart =
+      Temporal.PlainDate.compare(interval.start, start) > 0 ? interval.start : start;
+    const overlapEnd = Temporal.PlainDate.compare(interval.end, end) < 0 ? interval.end : end;
+    if (Temporal.PlainDate.compare(overlapStart, overlapEnd) > 0) continue;
+
+    let date = overlapStart;
+    while (Temporal.PlainDate.compare(date, overlapEnd) <= 0) {
+      const key = date.toString();
+      if (isWeekday(date) && !nonWorkingDays.has(key)) {
+        const states = sourceStates.get(key) ?? new Set<string>();
+        states.add(interval.state);
+        sourceStates.set(key, states);
+      }
+      date = date.add({ days: 1 });
+    }
+  }
+  return sourceStates;
+}
+
+/**
  * Validate work intervals and count working days per claiming state
  * within the inclusive allocation window [start, end].
  *
@@ -135,9 +173,16 @@ export function countWorkingDaysByLocation(
   nonWorkingIntervals: NonWorkingInterval[],
   stateRulesConfig: StateRulesConfig,
   resolveDay: DayResolver = resolveClaimingStates,
+  taxSourcingIntervals: TaxSourcingInterval[] = [],
 ): WorkingDayAllocation {
   const nonWorkingDays = buildNonWorkingSet(nonWorkingIntervals, start, end);
-  const dayLocation = buildDayLocationMap(start, end, workIntervals, nonWorkingDays);
+  const daySourceStates = buildDaySourceStatesMap(
+    start,
+    end,
+    workIntervals,
+    taxSourcingIntervals,
+    nonWorkingDays,
+  );
 
   const daysByLocation: Record<string, number> = {};
   let totalWorkingDays = 0;
@@ -147,8 +192,11 @@ export function countWorkingDaysByLocation(
     const key = cursor.toString();
     if (isWeekday(cursor) && !nonWorkingDays.has(key)) {
       totalWorkingDays++;
-      const physicalLocation = dayLocation.get(key);
-      const claimingStates = resolveDay(cursor, physicalLocation, stateRulesConfig);
+      const claimingStates = resolveDay(
+        cursor,
+        daySourceStates.get(key) ?? new Set(),
+        stateRulesConfig,
+      );
       for (const state of claimingStates) {
         daysByLocation[state] = (daysByLocation[state] ?? 0) + 1;
       }

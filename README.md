@@ -69,12 +69,39 @@ A nonresident sourcing state is suppressed (excluded from the claiming states) w
 
 ## Limitations
 
-- You must encode New York's legal sourcing rules into `work-location.csv` yourself.
-  In particular, remote days worked outside New York for your own convenience
-  may still need to be entered as `US-NY` under the convenience-of-the-employer rule.
-- Normal work days spent at home may need to be entered as `US-NY` if your assigned office is in New York.
+- `work-location.csv` records physical presence. You must encode any additional
+  legal source-state claims in `tax-sourcing.csv`. In particular, remote work
+  outside New York may also be New York-sourced under its
+  [convenience-of-the-employer rule](https://www.tax.ny.gov/pit/file/nonresident-faqs.htm).
 - Weekend work (for example, Sunday travel or Saturday meetings) is not yet modeled; weekends are always excluded.
 - Schwab import: the CSV export is missing data; use API JSON instead.
+- The optional AU-262.55 worksite report assumes full-year employment with one employer.
+
+### Physical location versus tax sourcing
+
+The physical state in `work-location.csv` is a source state by default.
+`tax-sourcing.csv` adds states whose independent legal rules source the same
+work days. Multiple states may therefore source one day. For example, New York
+may treat an out-of-state telecommuting day as a New York work day, while a
+physical-presence state may independently source services performed there. See
+New York's [telecommuting FAQ](https://www.tax.ny.gov/pit/file/nonresident-faqs.htm)
+and California's [nonresident guidance](https://www.ftb.ca.gov/file/personal/residency-status/part-year-and-nonresident.html).
+
+No-income-tax and de minimis suppression happens after these candidate source
+states are assembled.
+
+## Optional AU-262.55 worksite report
+
+Tax allocation requires no address data. If `work-site.csv` is present, the CLI
+also prints the calendar-day and physical-worksite information used to answer
+New York's
+[AU-262.55 Income Allocation Questionnaire](https://www.tax.ny.gov/pdf/questionnaires/au-262.55.pdf).
+The report is omitted entirely when `work-site.csv` is absent.
+
+For each working date, an entry in `work-on-site.csv` selects an explicit site.
+Otherwise the physical state from `work-location.csv` selects the unique site
+whose `default-interval` covers the date. Site state and physical state must
+agree. Missing defaults remain visibly unclassified rather than being guessed.
 
 ## Usage
 
@@ -83,15 +110,31 @@ A nonresident sourcing state is suppressed (excluded from the claiming states) w
 1. Navigate to Accounts > Equity Awards > [View Equity Details](https://client.schwab.com/app/accounts/equityawards/#/equityTodayView)
 1. Download Awards.json from https://ausgateway.schwab.com/api/is.EacDashboardWeb/v1/Awards?Type=All&EsppData=True&AllowFullDetails=true&IsHistoricalAwards=true&PendingTransactions=true
 1. Navigate to Accounts > [Transaction History](https://client.schwab.com/app/accounts/history/#/) > Equity Award Center > Last 4 years > Export > JSON and save
-1. Populate `work-location.csv` containing a sequence of interval-to-location pairs:
+1. Populate `work-location.csv` with physical work-state intervals:
 
    ```csv
    interval,location
-   2024-08-01/2024-12-15,US-NY
+   2024-08-01/2024-08-15,US-TX
+   2024-08-16/2024-08-31,US-NY
    ```
 
    - `interval` is an [ISO 8601 Time Interval](https://en.wikipedia.org/wiki/ISO_8601#Time_intervals) (closed interval)
-   - `location` is an [ISO 3166-2](https://en.wikipedia.org/wiki/ISO_3166-2:US) subdivision
+   - `location` is the state where the work was physically performed, as an
+     [ISO 3166-2](https://en.wikipedia.org/wiki/ISO_3166-2:US) subdivision
+   - Overlapping physical-location intervals are errors
+
+1. Optionally populate `tax-sourcing.csv` when another state also treats work
+   as state-sourced:
+
+   ```csv
+   interval,state
+   2024-01-01/2024-12-31,US-NY
+   ```
+
+   - Each row adds a source-state claim; it does not replace the physical state
+   - Different states may have overlapping intervals and will each receive the day
+   - Overlapping intervals for the same state are rejected as redundant
+   - Omit this file when sourcing follows physical presence alone
 
 1. Populate `domicile.csv` with your state of domicile over time:
 
@@ -136,8 +179,38 @@ A nonresident sourcing state is suppressed (excluded from the claiming states) w
    - `category` is a free-form label such as `holiday`, `vacation`, `sick`, or `leave`
    - Weekends are always excluded automatically; `holidays.csv` is for non-working weekdays
 
-1. Any working weekday not covered by `work-location.csv` is treated as
-   uncovered — it still counts in the denominator but is not attributed to
-   any nonresident sourcing state (to enable lightweight usage to figure income _not_ sourced to your sole domiciled state). Overlapping work-location intervals are errors.
+1. Optionally populate `work-site.csv` to enable physical-worksite reporting:
+
+   ```csv
+   site-id,address,state,default-interval
+   austin-home,"100 Main St, Austin, TX 78701",US-TX,2024-01-01/2025-12-31
+   ny-home,"100 Broadway, New York, NY 10001",US-NY,2024-01-01/2025-12-31
+   austin-office,"200 Congress Ave, Austin, TX 78701",US-TX,
+   ny-office,"1 Madison Ave, New York, NY 10010",US-NY,
+   ```
+
+   - `site-id` is a unique name used by `work-on-site.csv`
+   - Addresses containing commas must be quoted as ordinary CSV fields
+   - A populated `default-interval` makes that site the default for its state
+     during the closed interval; a blank value makes it available only by ID
+   - Default intervals may overlap across states but not within one state
+
+1. Optionally populate `work-on-site.csv` with exceptions to the default site:
+
+   ```csv
+   date,site-id
+   2024-08-06,austin-office
+   2024-08-20,ny-office
+   ```
+
+   - Each date must be a modeled working day covered by `work-location.csv`
+   - Rows before the earliest modeled calendar year or after the latest date in
+     `work-location.csv` are ignored
+   - The selected site's state must match that date's physical state
+   - `work-on-site.csv` requires `work-site.csv`
+
+1. Any working weekday not covered by `work-location.csv` is physically
+   unclassified. It still counts in the denominator and may still be attributed
+   to states explicitly covering it in `tax-sourcing.csv`.
 
 1. `npm run dev -- /path/to/data/`

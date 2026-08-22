@@ -1,0 +1,3 @@
+two UX nits:
+- if I worked for a state for a few days and didn't define any default site in work-site.csv for it (assuming I also didn't add work-on-site.csv data for it), then it gets bucketed under unspecified without any hint as to what days i need to fix
+- if I didn't fully populate work-on-site data for prior years (or some months in prior years where I do otherwise have end-of-year data) then they overzealously appear as work from home days even though it's a result of data gaps. this is a result of our earlier design choice to make au-262.55 data "best effort"

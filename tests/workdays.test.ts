@@ -74,6 +74,37 @@ describe("countWorkingDaysByLocation", () => {
     expect(result.daysByLocation["US-CA"]).toBe(5);
   });
 
+  it("allows physical and additional source states to claim the same days", () => {
+    const workIntervals: WorkInterval[] = [
+      { start: pd("2024-01-01"), end: pd("2024-01-05"), location: "US-CA" },
+    ];
+    const taxSourcingIntervals = [
+      { start: pd("2024-01-01"), end: pd("2024-01-05"), state: "US-NY" },
+      { start: pd("2024-01-01"), end: pd("2024-01-05"), state: "US-NJ" },
+    ];
+    const config = buildStateRulesConfig(
+      workIntervals,
+      [],
+      [],
+      [],
+      ["US-CA", "US-NY", "US-NJ"].map((state) => ({ year: 2024, state })),
+      taxSourcingIntervals,
+    );
+
+    const result = countWorkingDaysByLocation(
+      pd("2024-01-01"),
+      pd("2024-01-05"),
+      workIntervals,
+      [],
+      config,
+      undefined,
+      taxSourcingIntervals,
+    );
+
+    expect(result.totalWorkingDays).toBe(5);
+    expect(result.daysByLocation).toEqual({ "US-CA": 5, "US-NY": 5, "US-NJ": 5 });
+  });
+
   it("excludes holidays from both numerator and denominator", () => {
     // Mon Jan 1 is a holiday; Tue–Fri = 4 weekdays
     const workIntervals: WorkInterval[] = [
