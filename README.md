@@ -140,4 +140,18 @@ A nonresident sourcing state is suppressed (excluded from the claiming states) w
    uncovered — it still counts in the denominator but is not attributed to
    any nonresident sourcing state (to enable lightweight usage to figure income _not_ sourced to your sole domiciled state). Overlapping work-location intervals are errors.
 
-1. `npm run dev -- /path/to/data/`
+1. Run the allocation report:
+
+   ```sh
+   npm run dev -- /path/to/data/
+   ```
+
+   To also generate New York IT-203-F PDFs, provide an output directory:
+
+   ```sh
+   npm run dev -- /path/to/data/ --pdf-dir /path/to/output/
+   ```
+
+   This writes one `it-203-f-YYYY.pdf` per tax year containing RSU vests. Each
+   PDF has a blank Schedule A and one completed Schedule B per vest. Taxpayer
+   name and Social Security number remain blank for manual completion.

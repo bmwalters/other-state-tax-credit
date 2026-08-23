@@ -1,0 +1,1 @@
+- Remove the bespoke pipeline which leads to "RSU vests...:" fields in the CLI output in favor of summing over IT-203-F line 20 (open problem - IT-203-F has been rounded. so maybe sum over the pre-round totals.).

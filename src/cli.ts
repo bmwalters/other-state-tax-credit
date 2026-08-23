@@ -1,5 +1,7 @@
 import { loadDirectory } from "./input/index.ts";
 import { computeAllocations, computeSalaryAllocations } from "./engine.ts";
+import { writePdfOutputs } from "./output/pdf/index.ts";
+import { generateIt203fPdfs } from "./output/pdf/ny-it-203-f/index.ts";
 import type {
   EsppSaleAllocation,
   SalaryAllocation,
@@ -15,10 +17,7 @@ function formatDollar(n: number): string {
 // ── Data helpers ────────────────────────────────────────────────────
 
 /** Collect all states that have any claim in a tax year (summary + salary). */
-function allClaimingStates(
-  summary: TaxYearSummary,
-  salary: SalaryAllocation | undefined,
-): string[] {
+function allClaimingStates(summary: TaxYearSummary, salary?: SalaryAllocation): string[] {
   const states = new Set<string>();
   for (const s of Object.keys(summary.totalResidentIncomeByState)) states.add(s);
   for (const s of Object.keys(summary.totalNonresidentIncomeByState)) states.add(s);
@@ -284,12 +283,33 @@ function printWarnings(): void {
 }
 
 const args = process.argv.slice(2);
-const showDetail = args.includes("--detail");
-const filteredArgs = args.filter((a) => a !== "--detail");
+let showDetail = false;
+let pdfDirectory: string | undefined;
+let dirPath: string | undefined;
 
-const dirPath = filteredArgs[0];
+for (let index = 0; index < args.length; index++) {
+  const argument = args[index];
+  if (argument === "--detail") {
+    showDetail = true;
+  } else if (argument === "--pdf-dir") {
+    pdfDirectory = args[++index];
+    if (!pdfDirectory) {
+      console.error("--pdf-dir requires an output directory");
+      process.exit(1);
+    }
+  } else if (argument?.startsWith("--")) {
+    console.error(`unknown option: ${argument}`);
+    process.exit(1);
+  } else if (dirPath) {
+    console.error(`unexpected argument: ${argument}`);
+    process.exit(1);
+  } else {
+    dirPath = argument;
+  }
+}
+
 if (!dirPath) {
-  console.error("usage: node cli.ts <data-directory> [--detail]");
+  console.error("usage: node cli.ts <data-directory> [--detail] [--pdf-dir <directory>]");
   process.exit(1);
 }
 
@@ -297,6 +317,12 @@ printWarnings();
 const input = loadDirectory(dirPath);
 const summaries = computeAllocations(input);
 const salaryAllocations = computeSalaryAllocations(input);
+
+if (pdfDirectory) {
+  const pdfs = await generateIt203fPdfs(input, summaries);
+  await writePdfOutputs(pdfs, pdfDirectory);
+  for (const pdf of pdfs) console.log(`Generated ${pdf.fileName}`);
+}
 
 // Index salary allocations by year for easy lookup
 const salaryByYear = new Map<number, SalaryAllocation>();
@@ -317,7 +343,6 @@ for (const year of [...allYears].sort()) {
     taxYear: year,
     vestAllocations: [],
     esppSaleAllocations: [],
-    weightedFractionByLocation: {},
     totalShares: 0,
     totalIncome: 0,
     totalResidentIncomeByState: {},
