@@ -274,6 +274,9 @@ function printWorksiteReport(report: WorksiteReport): void {
   console.log(`  Employment period: ${report.year}-01-01 through ${report.year}-12-31 (assumed)`);
   console.log(`  Total employment days: ${report.totalEmploymentDays}`);
   console.log(`  Non-working days:      ${report.nonWorkingDays}`);
+  for (const [category, days] of Object.entries(report.nonWorkingDaysByCategory)) {
+    console.log(`    ${category}: ${days}`);
+  }
   console.log(`  Working days:          ${report.workingDays}`);
   if (report.homeDaysExact) {
     console.log(`  Days worked at home:   ${report.homeDays}`);

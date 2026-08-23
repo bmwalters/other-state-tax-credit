@@ -66,6 +66,7 @@ export interface WorksiteReport {
   year: number;
   totalEmploymentDays: number;
   nonWorkingDays: number;
+  nonWorkingDaysByCategory: Record<string, number>;
   workingDays: number;
   homeDays: number;
   /** Exact only when every working day has a resolved physical worksite. */

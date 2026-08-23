@@ -109,6 +109,23 @@ export function computeWorksiteReports(input: InputData): WorksiteReport[] {
     }
 
     const nonWorkingDaysCount = weekendDays + nonWorkingDays.size;
+    const nonWorkingDatesByCategory = new Map<string, Set<string>>();
+    for (const interval of input.nonWorkingIntervals) {
+      const categoryDays = nonWorkingDatesByCategory.get(interval.category) ?? new Set<string>();
+      nonWorkingDatesByCategory.set(interval.category, categoryDays);
+      const intervalStart =
+        Temporal.PlainDate.compare(interval.start, start) > 0 ? interval.start : start;
+      const intervalEnd = Temporal.PlainDate.compare(interval.end, end) < 0 ? interval.end : end;
+      let day = intervalStart;
+      while (Temporal.PlainDate.compare(day, intervalEnd) <= 0) {
+        if (isWeekday(day)) categoryDays.add(day.toString());
+        day = day.add({ days: 1 });
+      }
+    }
+    const nonWorkingDaysByCategory: Record<string, number> = { weekend: weekendDays };
+    for (const [category, dates] of nonWorkingDatesByCategory) {
+      nonWorkingDaysByCategory[category] = (nonWorkingDaysByCategory[category] ?? 0) + dates.size;
+    }
     const reportLocations = [...locations.values()].toSorted(
       (a, b) => (a.state ?? "").localeCompare(b.state ?? "") || a.address.localeCompare(b.address),
     );
@@ -119,6 +136,7 @@ export function computeWorksiteReports(input: InputData): WorksiteReport[] {
       year,
       totalEmploymentDays,
       nonWorkingDays: nonWorkingDaysCount,
+      nonWorkingDaysByCategory,
       workingDays: totalEmploymentDays - nonWorkingDaysCount,
       homeDays,
       homeDaysExact: unclassifiedDays === 0,
