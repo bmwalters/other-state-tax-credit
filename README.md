@@ -149,9 +149,14 @@ A nonresident sourcing state is suppressed (excluded from the claiming states) w
    To also generate New York IT-203-F PDFs, provide an output directory:
 
    ```sh
-   npm run dev -- /path/to/data/ --pdf-dir /path/to/output/
+   npm run dev -- /path/to/data/ --pdf-dir /path/to/output/ \
+     --name "Jane Taxpayer" --ssn "123-45-6789"
    ```
 
    This writes one `it-203-f-YYYY.pdf` per tax year containing RSU vests. Each
-   PDF has a blank Schedule A and one completed Schedule B per vest. Taxpayer
-   name and Social Security number remain blank for manual completion.
+   PDF has a blank Schedule A and one completed Schedule B per vest. `--name`
+   and `--ssn` are optional; omit either one to leave its form field blank for
+   manual completion. The command also prints the total of all Schedule B line
+   20 amounts to enter in the New York State amount column on the appropriate
+   IT-203 line. It warns when form rounding makes that total differ from the
+   CLI's full-precision NY RSU amount.

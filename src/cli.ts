@@ -285,18 +285,29 @@ function printWarnings(): void {
 const args = process.argv.slice(2);
 let showDetail = false;
 let pdfDirectory: string | undefined;
+let taxpayerName: string | undefined;
+let taxpayerSsn: string | undefined;
 let dirPath: string | undefined;
+
+function optionValue(option: string, index: number): string {
+  const value = args[index + 1];
+  if (!value || value.startsWith("--")) {
+    console.error(`${option} requires a value`);
+    process.exit(1);
+  }
+  return value;
+}
 
 for (let index = 0; index < args.length; index++) {
   const argument = args[index];
   if (argument === "--detail") {
     showDetail = true;
   } else if (argument === "--pdf-dir") {
-    pdfDirectory = args[++index];
-    if (!pdfDirectory) {
-      console.error("--pdf-dir requires an output directory");
-      process.exit(1);
-    }
+    pdfDirectory = optionValue(argument, index++);
+  } else if (argument === "--name") {
+    taxpayerName = optionValue(argument, index++);
+  } else if (argument === "--ssn") {
+    taxpayerSsn = optionValue(argument, index++);
   } else if (argument?.startsWith("--")) {
     console.error(`unknown option: ${argument}`);
     process.exit(1);
@@ -309,7 +320,9 @@ for (let index = 0; index < args.length; index++) {
 }
 
 if (!dirPath) {
-  console.error("usage: node cli.ts <data-directory> [--detail] [--pdf-dir <directory>]");
+  console.error(
+    "usage: node cli.ts <data-directory> [--detail] [--pdf-dir <directory>] [--name <name>] [--ssn <ssn>]",
+  );
   process.exit(1);
 }
 
@@ -319,9 +332,24 @@ const summaries = computeAllocations(input);
 const salaryAllocations = computeSalaryAllocations(input);
 
 if (pdfDirectory) {
-  const pdfs = await generateIt203fPdfs(input, summaries);
+  const pdfs = await generateIt203fPdfs(input, summaries, {
+    name: taxpayerName,
+    ssn: taxpayerSsn,
+  });
   await writePdfOutputs(pdfs, pdfDirectory);
-  for (const pdf of pdfs) console.log(`Generated ${pdf.fileName}`);
+  for (const pdf of pdfs) {
+    console.log(`Generated ${pdf.fileName}`);
+    console.log(
+      `  IT-203 New York State amount (total of IT-203-F line 20): ${formatDollar(pdf.line20Total)}`,
+    );
+    if (pdf.line20Total !== pdf.fullPrecisionTotal) {
+      console.warn(
+        `  WARNING: The line 20 total (${formatDollar(pdf.line20Total)}) differs from the ` +
+          `CLI's full-precision NY RSU amount (${formatDollar(pdf.fullPrecisionTotal)}). ` +
+          `Line 20 follows the form instruction to multiply rounded line 19 by rounded line 5.`,
+      );
+    }
+  }
 }
 
 // Index salary allocations by year for easy lookup

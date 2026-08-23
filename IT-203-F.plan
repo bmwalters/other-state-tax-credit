@@ -1,1 +1,4 @@
 - Remove the bespoke pipeline which leads to "RSU vests...:" fields in the CLI output in favor of summing over IT-203-F line 20 (open problem - IT-203-F has been rounded. so maybe sum over the pre-round totals.).
+- Not convinced the line 15 strategy is robust for all taxpayers. But economically for our client's use case, it won't matter as their primary assigned location by employer was never NY, so COE rule does not apply.
+- Consider flipping module structure: src/output/pdf/it-203-f/index.ts --> src/output/it-203-f/{pdf,text}. Or, src/output/rsu-income-apportionment/{it-203-f,text} (`text` mode being essentially what the CLI outputs today)
+- The It203fPdfOutput type is weird

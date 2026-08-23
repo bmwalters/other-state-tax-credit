@@ -35,6 +35,19 @@ export interface ScheduleBValues {
   line20: string;
 }
 
+export interface It203fTaxpayer {
+  name?: string;
+  ssn?: string;
+}
+
+export interface It203fPdfOutput extends PdfOutput {
+  taxYear: number;
+  /** Sum of the whole-dollar amounts printed on every Schedule B line 20. */
+  line20Total: number;
+  /** NY RSU income shown by the CLI, calculated without form rounding. */
+  fullPrecisionTotal: number;
+}
+
 type NonWorkingCategory = "holiday" | "sick" | "vacation" | "other";
 
 function formDate(date: Temporal.PlainDate): string {
@@ -43,6 +56,12 @@ function formDate(date: Temporal.PlainDate): string {
 
 function wholeDollars(value: number): string {
   return String(Math.round(value));
+}
+
+/** Fill the taxpayer fields that appear in the IT-203-F template. */
+export function fillTaxpayerInformation(form: PDFForm, taxpayer: It203fTaxpayer): void {
+  if (taxpayer.name !== undefined) form.getTextField("Name on IT-203").setText(taxpayer.name);
+  if (taxpayer.ssn !== undefined) form.getTextField("SSN").setText(taxpayer.ssn);
 }
 
 function classifyNonWorkingCategory(category: string): NonWorkingCategory {
@@ -136,6 +155,7 @@ export function computeScheduleBValues(
   const outsideNewYorkWorkdays = totalWorkdays - newYorkWorkdays;
   const newYorkFraction = totalWorkdays === 0 ? 0 : newYorkWorkdays / totalWorkdays;
   const compensation = Math.round(allocation.income);
+  const line19 = newYorkFraction.toFixed(4);
 
   return {
     description: `${allocation.shares} shares of ${grant.symbol} (grant ${grant.id})`.slice(0, 100),
@@ -159,33 +179,42 @@ export function computeScheduleBValues(
     line16: String(outsideNewYorkWorkdays),
     line17: String(newYorkWorkdays),
     line18: String(totalWorkdays),
-    line19: newYorkFraction.toFixed(4),
-    line20: String(Math.round(allocation.income * newYorkFraction)),
+    line19,
+    // IT-203-F instructs taxpayers to multiply line 19 by line 5. Both
+    // operands have already been rounded as displayed on the form.
+    line20: String(Math.round(Number(line19) * compensation)),
   };
 }
 
-function assertScheduleBTotalMatchesCli(
+function reconcileScheduleBTotalWithCli(
   summary: TaxYearSummary,
   schedules: { allocation: VestAllocation; values: ScheduleBValues }[],
-): void {
-  let scheduleBTotal = 0;
+): { line20Total: number; fullPrecisionTotal: number } {
+  let fullPrecisionScheduleBTotal = 0;
   let cliTotal = 0;
 
   for (const { allocation, values } of schedules) {
     const workdays = Number(values.line18);
     const newYorkWorkdays = Number(values.line17);
-    scheduleBTotal += workdays === 0 ? 0 : allocation.income * (newYorkWorkdays / workdays);
+    fullPrecisionScheduleBTotal +=
+      workdays === 0 ? 0 : allocation.income * (newYorkWorkdays / workdays);
     cliTotal +=
       (allocation.residentIncomeByState[NEW_YORK] ?? 0) +
       (allocation.nonresidentIncomeByState[NEW_YORK] ?? 0);
   }
 
   assert.equal(
-    Math.round(scheduleBTotal * 100),
-    Math.round(cliTotal * 100),
-    `IT-203-F Schedule B total for ${summary.taxYear} ($${scheduleBTotal.toFixed(2)}) ` +
-      `does not match CLI RSU vests amount ($${cliTotal.toFixed(2)})`,
+    fullPrecisionScheduleBTotal,
+    cliTotal,
+    `Full-precision IT-203-F Schedule B total for ${summary.taxYear} ` +
+      `($${fullPrecisionScheduleBTotal}) ` +
+      `does not match CLI RSU vests amount ($${cliTotal})`,
   );
+
+  return {
+    line20Total: schedules.reduce((total, { values }) => total + Number(values.line20), 0),
+    fullPrecisionTotal: cliTotal,
+  };
 }
 
 /** Fill a template AcroForm with one vest's Schedule B values. */
@@ -234,18 +263,28 @@ async function loadTemplate(): Promise<PDFDocument> {
   return PDFDocument.load(await readFile(TEMPLATE_URL));
 }
 
-async function addBlankScheduleA(output: PDFDocument, taxYear: number): Promise<void> {
+async function addBlankScheduleA(
+  output: PDFDocument,
+  taxYear: number,
+  taxpayer: It203fTaxpayer,
+): Promise<void> {
   const template = await loadTemplate();
   const form = template.getForm();
+  fillTaxpayerInformation(form, taxpayer);
   form.getTextField("Tax year").setText(String(taxYear));
   form.flatten();
   const [page] = await output.copyPages(template, [0]);
   output.addPage(page);
 }
 
-async function addScheduleB(output: PDFDocument, values: ScheduleBValues): Promise<void> {
+async function addScheduleB(
+  output: PDFDocument,
+  values: ScheduleBValues,
+  taxpayer: It203fTaxpayer,
+): Promise<void> {
   const template = await loadTemplate();
   const form = template.getForm();
+  fillTaxpayerInformation(form, taxpayer);
   fillScheduleB(form, values);
   form.flatten();
   const [page] = await output.copyPages(template, [1]);
@@ -256,14 +295,15 @@ async function addScheduleB(output: PDFDocument, values: ScheduleBValues): Promi
 export async function generateIt203fPdfs(
   input: InputData,
   summaries: TaxYearSummary[],
-): Promise<PdfOutput[]> {
-  const outputs: PdfOutput[] = [];
+  taxpayer: It203fTaxpayer = {},
+): Promise<It203fPdfOutput[]> {
+  const outputs: It203fPdfOutput[] = [];
 
   for (const summary of summaries) {
     if (summary.vestAllocations.length === 0) continue;
 
     const output = await PDFDocument.create();
-    await addBlankScheduleA(output, summary.taxYear);
+    await addBlankScheduleA(output, summary.taxYear, taxpayer);
 
     const vests = [...summary.vestAllocations].sort(
       (left, right) =>
@@ -274,8 +314,8 @@ export async function generateIt203fPdfs(
       allocation,
       values: computeScheduleBValues(input, allocation),
     }));
-    assertScheduleBTotalMatchesCli(summary, schedules);
-    for (const { values } of schedules) await addScheduleB(output, values);
+    const totals = reconcileScheduleBTotalWithCli(summary, schedules);
+    for (const { values } of schedules) await addScheduleB(output, values, taxpayer);
 
     output.setTitle(`New York IT-203-F — ${summary.taxYear}`);
     output.setSubject("Multi-Year Allocation Form");
@@ -285,6 +325,8 @@ export async function generateIt203fPdfs(
     outputs.push({
       fileName: `it-203-f-${summary.taxYear}.pdf`,
       data: await output.save(),
+      taxYear: summary.taxYear,
+      ...totals,
     });
   }
 

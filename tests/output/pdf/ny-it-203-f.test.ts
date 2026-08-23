@@ -6,6 +6,7 @@ import { computeAllocations } from "../../../src/engine.ts";
 import {
   computeScheduleBValues,
   fillScheduleB,
+  fillTaxpayerInformation,
   generateIt203fPdfs,
 } from "../../../src/output/pdf/ny-it-203-f/index.ts";
 import type { InputData } from "../../../src/types.ts";
@@ -104,12 +105,22 @@ describe("IT-203-F PDF generation", () => {
     expect(states).toEqual(["Off", "Off", "Restricted", "Off"]);
   });
 
-  it("reconciles the IT-203-F total with the CLI's NY RSU dollar amount", async () => {
+  it("fills optional taxpayer information", async () => {
+    const document = await PDFDocument.load(await readFile(TEMPLATE_URL));
+    const form = document.getForm();
+
+    fillTaxpayerInformation(form, { name: "Jane Taxpayer", ssn: "123-45-6789" });
+
+    expect(form.getTextField("Name on IT-203").getText()).toBe("Jane Taxpayer");
+    expect(form.getTextField("SSN").getText()).toBe("123-45-6789");
+  });
+
+  it("uses rounded lines 5 and 19 for line 20 while reconciling at full precision", async () => {
     const input = exampleInput();
     input.grants[0].vests[0].fmvPerShare = 313.3566;
     const summary = computeAllocations(input)[0];
 
-    const scheduleBTotal = summary.vestAllocations.reduce(
+    const line20Total = summary.vestAllocations.reduce(
       (total, allocation) => total + Number(computeScheduleBValues(input, allocation).line20),
       0,
     );
@@ -121,9 +132,14 @@ describe("IT-203-F PDF generation", () => {
       0,
     );
 
-    // Form amounts are whole dollars (the template supplies the trailing .00).
-    expect(scheduleBTotal).toBe(Math.round(cliRsuAmount));
-    await expect(generateIt203fPdfs(input, [summary])).resolves.toHaveLength(1);
+    // Line 5 is 31,336 and line 19 is 0.6667, so line 20 is their rounded
+    // product rather than the rounded full-precision allocation.
+    expect(line20Total).toBe(20_892);
+    expect(line20Total).not.toBe(Math.round(cliRsuAmount));
+
+    const [output] = await generateIt203fPdfs(input, [summary]);
+    expect(output.line20Total).toBe(line20Total);
+    expect(output.fullPrecisionTotal).toBe(cliRsuAmount);
   });
 
   it("creates one flattened file per vest year and one Schedule B per vest", async () => {
